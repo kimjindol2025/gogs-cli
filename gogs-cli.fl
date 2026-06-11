@@ -29,7 +29,7 @@
   (println "")
   (println "커맨드:")
   (println "  auth    login / status / switch / logout")
-  (println "  repo    list / view / create / delete / fork / search / clone")
+  (println "  repo    list / view / create / fork / search / clone")
   (println "  issue   list / view / create / close / reopen")
   (println "  release list / create / delete")
   (println "  label   list / create / delete")
@@ -68,11 +68,10 @@
           (= $sub "list")   (cmd-repo-list $flags)
           (= $sub "view")   (cmd-repo-view $flags)
           (= $sub "create") (cmd-repo-create $flags)
-          (= $sub "delete") (cmd-repo-delete $flags)
           (= $sub "fork")   (cmd-repo-fork $flags)
           (= $sub "search") (cmd-repo-search $flags)
           (= $sub "clone")  (cmd-repo-clone $flags)
-          true (println "repo 서브커맨드: list / view / create / delete / fork / search / clone"))
+          true (println "repo 서브커맨드: list / view / create / fork / search / clone"))
 
       (= $cmd "issue")
         (cond

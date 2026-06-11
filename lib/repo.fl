@@ -64,19 +64,6 @@
               nil))
           (println (str "✗ 생성 실패 (HTTP " $code ")")))))))
 
-(defn cmd-repo-delete [$flags]
-  (let [[$args  (get $flags "__args__")]
-        [$repo  (if (> (count $args) 0) (nth $args 0) nil)]
-        [$user  (or (get $flags "--user") "kim")]
-        [$force (not (nil? (get $flags "--confirm")))]  ]
-    (if (nil? $repo)
-      (println "✗ 저장소 이름 필요: gogs repo delete <name>")
-      (if (not $force)
-        (println (str "⚠ 삭제하려면 --confirm 추가: gogs repo delete " $repo " --confirm"))
-        (let [[$code (api-delete (str "/repos/" $user "/" $repo))]]
-          (if (= $code 204)
-            (println (str "✓ 삭제 완료: " $repo))
-            (println (str "✗ 삭제 실패 (HTTP " $code ")"))))))))
 
 (defn cmd-repo-fork [$flags]
   (let [[$args (get $flags "__args__")]

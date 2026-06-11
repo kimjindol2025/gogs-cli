@@ -1,0 +1,102 @@
+;; gogs-cli.fl — 메인 진입점
+
+(load "./lib/auth.fl")
+(load "./lib/api.fl")
+
+(defn pf-loop [$i $f $r $argv]
+  (let [[$n (count $argv)]]
+    (if (>= $i $n)
+      (assoc $f "__args__" $r)
+      (let [[$a  (nth $argv $i)]
+            [$ni (+ $i 1)]
+            [$v  (if (< $ni $n) (nth $argv $ni) "true")]]
+        (if (str_starts_with $a "--")
+          (if (str_starts_with $v "--")
+            (pf-loop (+ $i 1) (assoc $f $a "true") $r $argv)
+            (pf-loop (+ $i 2) (assoc $f $a $v) $r $argv))
+          (pf-loop (+ $i 1) $f (append $r $a) $argv))))))
+
+(defn parse-flags [$argv]
+  (pf-loop 0 {} [] $argv))
+
+(defn print-help []
+  (println "gogs — GitHub 스타일 Gogs CLI")
+  (println "")
+  (println "사용법: gogs <커맨드> <서브커맨드> [옵션]")
+  (println "")
+  (println "커맨드:")
+  (println "  auth    login / status / switch / logout")
+  (println "  repo    list / view / create / delete / fork / search / clone")
+  (println "  issue   list / view / create / close / reopen")
+  (println "  release list / create / delete")
+  (println "  label   list / create / delete")
+  (println "  api     원시 API 호출")
+  (println "")
+  (println "옵션:")
+  (println "  --json         JSON 출력")
+  (println "  --limit N      결과 개수 제한 (기본 30)")
+  (println "  --repo REPO    대상 저장소 지정")
+  (println "")
+  (println "예시:")
+  (println "  gogs auth login --host gogs.dclub.kr --token TOKEN")
+  (println "  gogs repo list")
+  (println "  gogs repo create myapp --desc '설명' --private")
+  (println "  gogs issue list --repo myapp --state open"))
+
+(defn main [$argv]
+  (let [[$cmd  (if (> (count $argv) 0) (nth $argv 0) "help")]
+        [$sub  (if (> (count $argv) 1) (nth $argv 1) "")]
+        [$rest (if (> (count $argv) 2) (slice $argv 2) [])]
+        [$flags (parse-flags $rest)]]
+    (cond
+      (or (= $cmd "help") (= $cmd "--help") (= $cmd "-h"))
+        (print-help)
+
+      (= $cmd "auth")
+        (cond
+          (= $sub "login")  (cmd-auth-login $flags)
+          (= $sub "status") (cmd-auth-status $flags)
+          (= $sub "switch") (cmd-auth-switch (get $flags "__args__"))
+          (= $sub "logout") (cmd-auth-logout $flags)
+          true (println "auth 서브커맨드: login / status / switch / logout"))
+
+      (= $cmd "repo")
+        (cond
+          (= $sub "list")   (cmd-repo-list $flags)
+          (= $sub "view")   (cmd-repo-view $flags)
+          (= $sub "create") (cmd-repo-create $flags)
+          (= $sub "delete") (cmd-repo-delete $flags)
+          (= $sub "fork")   (cmd-repo-fork $flags)
+          (= $sub "search") (cmd-repo-search $flags)
+          (= $sub "clone")  (cmd-repo-clone $flags)
+          true (println "repo 서브커맨드: list / view / create / delete / fork / search / clone"))
+
+      (= $cmd "issue")
+        (cond
+          (= $sub "list")   (cmd-issue-list $flags)
+          (= $sub "create") (cmd-issue-create $flags)
+          (= $sub "close")  (cmd-issue-close $flags)
+          (= $sub "reopen") (cmd-issue-reopen $flags)
+          true (println "issue 서브커맨드: list / create / close / reopen"))
+
+      (= $cmd "release")
+        (cond
+          (= $sub "list")   (cmd-release-list $flags)
+          (= $sub "create") (cmd-release-create $flags)
+          (= $sub "delete") (cmd-release-delete $flags)
+          true (println "release 서브커맨드: list / create / delete"))
+
+      (= $cmd "label")
+        (cond
+          (= $sub "list")   (cmd-label-list $flags)
+          (= $sub "create") (cmd-label-create $flags)
+          (= $sub "delete") (cmd-label-delete $flags)
+          true (println "label 서브커맨드: list / create / delete"))
+
+      (= $cmd "api")
+        (cmd-api-raw $sub $flags)
+
+      true
+        (do (println (str "알 수 없는 커맨드: " $cmd)) (print-help)))))
+
+(main (cli-args))

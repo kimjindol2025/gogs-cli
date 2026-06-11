@@ -1,0 +1,118 @@
+;; auth.fl — 인증 모듈 (로그인/만료/상태 확인)
+
+(define CONFIG_PATH (str (env-get "HOME") "/.gogs-cli/config.json"))
+
+(defn config-load []
+  (if (file_exists CONFIG_PATH)
+    (let [[$raw (file-read CONFIG_PATH)]]
+      (try (json-parse $raw) (catch $e {})))
+    {}))
+
+(defn config-save [$cfg]
+  (let [[$dir (str (env-get "HOME") "/.gogs-cli")]]
+    (shell-exec (str "mkdir -p " $dir))
+    (file-write CONFIG_PATH (json-stringify $cfg))))
+
+(defn days-from-now [$days]
+  ;; 현재 ms + days*86400000 → ISO 날짜
+  (let [[$ms (+ (now-ms) (* $days 86400000))]
+        [$out (str-trim (shell-exec (str "date -d @" (int (/ $ms 1000)) " '+%Y-%m-%d' 2>/dev/null || date -r " (int (/ $ms 1000)) " '+%Y-%m-%d'")))]]
+    $out))
+
+(defn today []
+  (str-trim (shell-exec "date '+%Y-%m-%d'")))
+
+(defn expired? [$expires]
+  (if (= $expires "never") false
+    (let [[$today (today)]]
+      (< (str $expires) (str $today)))))  ;; ISO 날짜는 문자열 비교 가능
+
+(defn auth-get-host [$host]
+  (let [[$cfg (config-load)]
+        [$hosts (or (get $cfg "hosts") {})]]
+    (get $hosts $host)))
+
+(defn auth-current []
+  (let [[$cfg (config-load)]
+        [$default (get $cfg "default")]]
+    (if (nil? $default)
+      nil
+      (let [[$info (auth-get-host $default)]]
+        (if (nil? $info)
+          nil
+          (if (expired? (get $info "expires"))
+            nil
+            $info))))))
+
+(defn auth-token []
+  (let [[$info (auth-current)]]
+    (if (nil? $info) nil (get $info "token"))))
+
+(defn auth-host []
+  (let [[$cfg (config-load)]
+        [$default (get $cfg "default")]]
+    (or $default "http://127.0.0.1:3300")))
+
+(defn cmd-auth-login [$args]
+  (let [[$host    (or (get $args "--host")    (get $args "-h") "gogs.dclub.kr")]
+        [$token   (or (get $args "--token")   (get $args "-t") "")]
+        [$days    (str-to-num (or (get $args "--expires") (get $args "-e") "30"))]
+        [$expires (if (= $days 0) "never" (days-from-now $days))]
+        [$cfg     (config-load)]
+        [$hosts   (or (get $cfg "hosts") {})]
+        ;; 토큰 검증
+        [$url     (if (str_includes $host "://") $host
+                    (if (or (str_starts_with $host "localhost") (str_starts_with $host "127.") (str_starts_with $host "192."))
+                      (str "http://" $host)
+                      (str "https://" $host)))]
+        [$check   (str-trim (shell-exec (str "curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: token " $token "' '" $url "/api/v1/user'")))]
+        ]
+    (if (not (= $check "200"))
+      (println (str "✗ 인증 실패 (HTTP " $check "). 토큰을 확인하세요."))
+      (let [[$new-host {
+              "token"      $token
+              "host_url"   $url
+              "expires"    $expires
+              "logged_in"  (today)
+            }]
+            [$new-hosts (assoc $hosts $host $new-host)]
+            [$new-cfg   (assoc (assoc $cfg "hosts" $new-hosts) "default" $host)]]
+        (config-save $new-cfg)
+        (println (str "✓ 로그인 완료: " $host))
+        (println (str "  만료: " $expires))))))
+
+(defn print-host-line [$host $info $default]
+  (let [[$exp  (get $info "expires")]
+        [$mark (if (= $host $default) "* " "  ")]]
+    (if (expired? $exp)
+      (println (str $mark $host " [만료됨 " $exp "]"))
+      (println (str $mark $host " → " (get $info "logged_in") " 로그인 / 만료: " $exp)))))
+
+(defn cmd-auth-status [$args]
+  (let [[$cfg     (config-load)]
+        [$default (get $cfg "default")]
+        [$hosts   (or (get $cfg "hosts") {})]]
+    (if (nil? $default)
+      (println "로그인 정보 없음. gogs auth login 을 실행하세요.")
+      (do
+        (println (str "기본 호스트: " $default))
+        (for [$host (keys $hosts)]
+          (print-host-line $host (get $hosts $host) $default))))))
+
+(defn cmd-auth-switch [$args]
+  (let [[$host (first $args)]
+        [$cfg  (config-load)]
+        [$hosts (or (get $cfg "hosts") {})]]
+    (if (nil? (get $hosts $host))
+      (println (str "✗ 없는 호스트: " $host))
+      (do
+        (config-save (assoc $cfg "default" $host))
+        (println (str "✓ 기본 호스트 변경: " $host))))))
+
+(defn cmd-auth-logout [$args]
+  (let [[$cfg   (config-load)]
+        [$default (get $cfg "default")]
+        [$hosts (or (get $cfg "hosts") {})]
+        [$host  (or (get $args "--host") $default)]]
+    (config-save (assoc $cfg "hosts" (dissoc $hosts $host)))
+    (println (str "✓ 로그아웃: " $host))))

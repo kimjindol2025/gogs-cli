@@ -1,0 +1,64 @@
+;; api.fl — HTTP 공통 레이어 (auth 자동 주입)
+
+(defn api-get [$path]
+  (let [[$token (auth-token)]
+        [$host  (auth-host)]]
+    (if (nil? $token)
+      (do (println "✗ 로그인 필요: gogs auth login") nil)
+      (let [[$url (str $host "/api/v1" $path)]
+            [$out (shell-exec (str "curl -s -H 'Authorization: token " $token "' '" $url "'"))]]
+        (if (or (nil? $out) (= (str-trim $out) ""))
+          nil
+          (try (json-parse $out) (catch $e nil)))))))
+
+(defn api-post [$path $body]
+  (let [[$token (auth-token)]
+        [$host  (auth-host)]]
+    (if (nil? $token)
+      (do (println "✗ 로그인 필요: gogs auth login") (list 401 nil))
+      (let [[$json (json-stringify $body)]
+            [$tmp  (str "/tmp/gogs-cli-" (now-ms) ".json")]
+            [_     (file-write $tmp $json)]
+            [$out  (shell-exec (str "curl -s -w '\\n%{http_code}' -X POST"
+                                    " -H 'Authorization: token " $token "'"
+                                    " -H 'Content-Type: application/json'"
+                                    " -d @" $tmp
+                                    " '" $host "/api/v1" $path "'"))]
+            [$lines  (str-split $out "\n")]
+            [$status (str-to-num (str-trim (last $lines)))]
+            [$body-s (str-join (butlast $lines) "\n")]
+            [_       (shell-exec (str "rm -f " $tmp))]]
+        (list $status (try (json-parse $body-s) (catch $e nil)))))))
+
+(defn api-delete [$path]
+  (let [[$token (auth-token)]
+        [$host  (auth-host)]]
+    (if (nil? $token)
+      (do (println "✗ 로그인 필요: gogs auth login") 401)
+      (let [[$out (str-trim (shell-exec (str "curl -s -o /dev/null -w '%{http_code}'"
+                                             " -X DELETE"
+                                             " -H 'Authorization: token " $token "'"
+                                             " '" $host "/api/v1" $path "'")))]
+            [$code (str-to-num $out)]]
+        $code))))
+
+(defn api-raw [$method $path $body]
+  (let [[$token (auth-token)]
+        [$host  (auth-host)]]
+    (if (nil? $token)
+      (do (println "✗ 로그인 필요: gogs auth login") nil)
+      (let [[$json (if (nil? $body) "" (json-stringify $body))]
+            [$tmp  (str "/tmp/gogs-cli-raw-" (now-ms) ".json")]
+            [_     (if (nil? $body) nil (file-write $tmp $json))]
+            [$data (if (nil? $body) "" (str " -d @" $tmp))]
+            [$out  (shell-exec (str "curl -s -w '\\n%{http_code}'"
+                                    " -X " $method
+                                    " -H 'Authorization: token " $token "'"
+                                    " -H 'Content-Type: application/json'"
+                                    $data
+                                    " '" $host "/api/v1" $path "'"))]
+            [$lines  (str-split $out "\n")]
+            [$status (str-to-num (str-trim (last $lines)))]
+            [$body-s (str-join (butlast $lines) "\n")]
+            [_       (if (nil? $body) nil (shell-exec (str "rm -f " $tmp)))]]
+        (list $status $body-s)))))

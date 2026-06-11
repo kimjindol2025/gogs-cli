@@ -1,0 +1,130 @@
+;; repo.fl — 저장소 관리
+
+(defn format-repo-row [$r]
+  (let [[$name    (get $r "name")]
+        [$desc    (or (get $r "description") "")]
+        [$private (get $r "private")]
+        [$stars   (or (get $r "stars_count") 0)]
+        [$updated (str-slice (or (get $r "updated") "") 0 10)]
+        [$vis     (if $private "private" "public")]]
+    (println (str $name "\t" $vis "\t" $updated "\t" $desc))))
+
+(defn cmd-repo-list [$flags]
+  (let [[$limit  (or (get $flags "--limit") "30")]
+        [$page   (or (get $flags "--page") "1")]
+        [$user   (or (get $flags "--user") "kim")]
+        [$json   (get $flags "--json")]
+        [$result (api-get (str "/user/repos?limit=" $limit "&page=" $page))]]
+    (if (nil? $result)
+      (println "✗ 조회 실패")
+      (if (not (nil? $json))
+        (println (json-stringify $result))
+        (do
+          (println (str "NAME\tVISIBILITY\tUPDATED\tDESCRIPTION"))
+          (println "----\t----------\t-------\t-----------")
+          (for [$r $result]
+            (format-repo-row $r)))))))
+
+(defn cmd-repo-view [$flags]
+  (let [[$args (get $flags "__args__")]
+        [$repo (if (> (count $args) 0) (nth $args 0) (str-trim (shell-exec "basename $(pwd)")))]
+        [$user (or (get $flags "--user") "kim")]
+        [$r    (api-get (str "/repos/" $user "/" $repo))]]
+    (if (nil? $r)
+      (println (str "✗ 저장소 없음: " $repo))
+      (do
+        (println (str "이름:      " (get $r "name")))
+        (println (str "설명:      " (or (get $r "description") "")))
+        (println (str "공개:      " (if (get $r "private") "private" "public")))
+        (println (str "기본브랜치: " (or (get $r "default_branch") "master")))
+        (println (str "스타:      " (or (get $r "stars_count") 0)))
+        (println (str "포크:      " (or (get $r "forks_count") 0)))
+        (println (str "URL:       " (get $r "html_url")))
+        (println (str "업데이트:  " (str-slice (or (get $r "updated") "") 0 10)))))))
+
+(defn cmd-repo-create [$flags]
+  (let [[$args    (get $flags "__args__")]
+        [$name    (if (> (count $args) 0) (nth $args 0) nil)]
+        [$desc    (or (get $flags "--desc") (get $flags "-d") "")]
+        [$private (not (nil? (get $flags "--private")))]
+        [$clone   (not (nil? (get $flags "--clone")))]]
+    (if (nil? $name)
+      (println "✗ 저장소 이름 필요: gogs repo create <name>")
+      (let [[$r    (api-post "/user/repos" {"name" $name "description" $desc "private" $private})]
+            [$code (first $r)]
+            [$body (second $r)]]
+        (if (or (= $code 201) (= $code 200))
+          (do
+            (println (str "✓ 생성 완료: " (get $body "full_name")))
+            (println (str "  URL: " (get $body "html_url")))
+            (if $clone
+              (do
+                (shell-exec (str "git clone " (get $body "clone_url") " 2>/dev/null"))
+                (println (str "✓ 클론 완료: ./" $name)))
+              nil))
+          (println (str "✗ 생성 실패 (HTTP " $code ")")))))))
+
+(defn cmd-repo-delete [$flags]
+  (let [[$args  (get $flags "__args__")]
+        [$repo  (if (> (count $args) 0) (nth $args 0) nil)]
+        [$user  (or (get $flags "--user") "kim")]
+        [$force (not (nil? (get $flags "--confirm")))]  ]
+    (if (nil? $repo)
+      (println "✗ 저장소 이름 필요: gogs repo delete <name>")
+      (if (not $force)
+        (println (str "⚠ 삭제하려면 --confirm 추가: gogs repo delete " $repo " --confirm"))
+        (let [[$code (api-delete (str "/repos/" $user "/" $repo))]]
+          (if (= $code 204)
+            (println (str "✓ 삭제 완료: " $repo))
+            (println (str "✗ 삭제 실패 (HTTP " $code ")"))))))))
+
+(defn cmd-repo-fork [$flags]
+  (let [[$args (get $flags "__args__")]
+        [$repo (if (> (count $args) 0) (nth $args 0) nil)]
+        [$user (or (get $flags "--user") "kim")]]
+    (if (nil? $repo)
+      (println "✗ 저장소 이름 필요: gogs repo fork <owner/repo>")
+      (let [[$parts (str-split $repo "/")]
+            [$owner (if (= (count $parts) 2) (nth $parts 0) $user)]
+            [$rname (if (= (count $parts) 2) (nth $parts 1) $repo)]
+            [$r     (api-post (str "/repos/" $owner "/" $rname "/forks") {})]
+            [$code  (first $r)]]
+        (if (or (= $code 201) (= $code 202))
+          (println (str "✓ 포크 완료: " $owner "/" $rname " → kim/" $rname))
+          (println (str "✗ 포크 실패 (HTTP " $code ")")))))))
+
+(defn cmd-repo-search [$flags]
+  (let [[$args  (get $flags "__args__")]
+        [$query (if (> (count $args) 0) (nth $args 0) "")]
+        [$limit (or (get $flags "--limit") "20")]
+        [$result (api-get (str "/repos/search?q=" $query "&limit=" $limit))]]
+    (if (nil? $result)
+      (println "✗ 검색 실패")
+      (let [[$repos (get $result "data")]]
+        (if (or (nil? $repos) (= (count $repos) 0))
+          (println "검색 결과 없음")
+          (do
+            (println (str "NAME\tOWNER\tDESCRIPTION"))
+            (println "----\t-----\t-----------")
+            (for [$r $repos]
+              (println (str (get $r "name") "\t"
+                            (get (get $r "owner") "login") "\t"
+                            (or (get $r "description") ""))))))))))
+
+(defn cmd-repo-clone [$flags]
+  (let [[$args (get $flags "__args__")]
+        [$repo (if (> (count $args) 0) (nth $args 0) nil)]
+        [$user (or (get $flags "--user") "kim")]
+        [$dir  (get $flags "--dir")]]
+    (if (nil? $repo)
+      (println "✗ 저장소 이름 필요: gogs repo clone <repo>")
+      (let [[$host  (auth-host)]
+            [$token (auth-token)]
+            [$url   (str-replace (str $host "/kim/" $repo ".git") "://" (str "://kim:" $token "@"))]
+            [$dest  (or $dir $repo)]
+            [$out   (shell-exec (str "git clone '" $url "' " $dest " 2>&1"))]]
+        (if (str_includes $out "done")
+          (println (str "✓ 클론 완료: ./" $dest))
+          (if (str_includes $out "already exists")
+            (println (str "✗ 디렉토리 이미 존재: " $dest))
+            (println (str "✓ 클론 완료: ./" $dest))))))))

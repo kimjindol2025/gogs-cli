@@ -1,0 +1,83 @@
+;; push.fl — 파일/디렉토리를 Gogs 저장소에 직접 푸시
+
+(defn get-repo-name [$flags]
+  (or (get $flags "--repo")
+      (str-trim (shell-exec "basename $(pwd)"))))
+
+(defn bare-path [$repo]
+  (str "/home/kim/gogs-repositories/kim/" $repo ".git"))
+
+(defn repo-exists-remote? [$repo]
+  (let [[$token (auth-token)]
+        [$host  (auth-host)]
+        [$code  (str-trim (shell-exec (str "curl -s -o /dev/null -w '%{http_code}'"
+                                           " -H 'Authorization: token " $token "'"
+                                           " '" $host "/api/v1/repos/kim/" $repo "'")))]  ]
+    (= $code "200")))
+
+(defn ensure-repo [$repo $desc]
+  (if (repo-exists-remote? $repo)
+    true
+    (let [[$r    (api-post "/user/repos" {"name" $repo "description" (or $desc "") "private" false})]
+          [$code (first $r)]]
+      (if (or (= $code 201) (= $code 200))
+        (do (println (str "✓ 저장소 생성: " $repo)) true)
+        (do (println (str "✗ 저장소 생성 실패 (HTTP " $code ")")) false)))))
+
+(defn do-git-push [$work $origin $bare $bare-exists $branch $msg $target $repo]
+  (let [[$log-cmd  (if $bare-exists
+                     (str "git -C " $bare " log --oneline -1 2>/dev/null")
+                     (str "git ls-remote '" $origin "' HEAD 2>/dev/null"))]
+        [$has-commits (not (= "" (str-trim (shell-exec $log-cmd))))]]
+
+    (shell-exec (str "git init " $work))
+    (shell-exec (str "git -C " $work " remote add origin '" $origin "'"))
+    (shell-exec (str "git -C " $work " config user.email 'gogs-cli@local'"))
+    (shell-exec (str "git -C " $work " config user.name 'gogs-cli'"))
+
+    (if $has-commits
+      (do
+        (shell-exec (str "git -C " $work " fetch origin " $branch " 2>/dev/null"))
+        (shell-exec (str "git -C " $work " checkout " $branch " 2>/dev/null || git -C " $work " checkout -b " $branch " 2>/dev/null")))
+      (shell-exec (str "git -C " $work " checkout -b " $branch " 2>/dev/null")))
+
+    ;; 파일 복사
+    (let [[$abs (if (str_starts_with $target "/") $target (str (str-trim (shell-exec "pwd")) "/" $target))]]
+      (if (= $target ".")
+        (shell-exec (str "cp -r " $abs "/. " $work "/"))
+        (shell-exec (str "cp -r " $abs " " $work "/"))))
+
+    (shell-exec (str "git -C " $work " add -A"))
+
+    (let [[$diff (str-trim (shell-exec (str "git -C " $work " diff --cached --stat")))]]
+      (if (= $diff "")
+        (println "변경사항 없음")
+        (do
+          (shell-exec (str "git -C " $work " commit -m '" $msg "' 2>/dev/null"))
+          (let [[$out (shell-exec (str "git -C " $work " push origin " $branch " 2>&1"))]]
+            (if (str_includes $out "error")
+              (println (str "✗ 푸시 실패\n" $out))
+              (println (str "✓ 푸시 완료: " $repo "/" $branch)))))))))
+
+(defn cmd-push [$flags]
+  (let [[$args   (get $flags "__args__")]
+        [$target (if (> (count $args) 0) (nth $args 0) ".")]
+        [$repo   (get-repo-name $flags)]
+        [$msg    (or (get $flags "--msg") (get $flags "-m") "update")]
+        [$branch (or (get $flags "--branch") (get $flags "-b") "master")]
+        [$desc   (get $flags "--desc")]
+        [$work   (str "/tmp/gogs-push-" $repo "-" (now-ms))]]
+
+    (println (str "푸시: " $target " → " $repo " [" $branch "]"))
+
+    (if (not (ensure-repo $repo $desc))
+      nil
+      (let [[$bare       (bare-path $repo)]
+            [$bare-exists (file_exists $bare)]
+            [$token      (auth-token)]
+            [$origin     (if $bare-exists $bare
+                           (str-replace (str (auth-host) "/kim/" $repo ".git")
+                                        "://" (str "://kim:" $token "@")))]]
+        (shell-exec (str "mkdir -p " $work))
+        (do-git-push $work $origin $bare $bare-exists $branch $msg $target $repo)
+        (shell-exec (str "rm -rf " $work))))))

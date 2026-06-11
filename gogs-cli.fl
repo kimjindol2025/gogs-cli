@@ -2,6 +2,8 @@
 
 (load "./lib/auth.fl")
 (load "./lib/api.fl")
+(load "./lib/push.fl")
+(load "./lib/repo.fl")
 
 (defn pf-loop [$i $f $r $argv]
   (let [[$n (count $argv)]]
@@ -92,6 +94,9 @@
           (= $sub "create") (cmd-label-create $flags)
           (= $sub "delete") (cmd-label-delete $flags)
           true (println "label 서브커맨드: list / create / delete"))
+
+      (= $cmd "push")
+        (cmd-push (pf-loop 0 {} [] (rest $argv)))
 
       (= $cmd "api")
         (cmd-api-raw $sub $flags)

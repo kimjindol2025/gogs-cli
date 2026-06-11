@@ -49,9 +49,12 @@
     (if (nil? $info) nil (get $info "token"))))
 
 (defn auth-host []
-  (let [[$cfg (config-load)]
-        [$default (get $cfg "default")]]
-    (or $default "http://127.0.0.1:3300")))
+  (let [[$cfg     (config-load)]
+        [$default (get $cfg "default")]
+        [$hosts   (or (get $cfg "hosts") {})]
+        [$info    (if (nil? $default) nil (get $hosts $default))]]
+    (or (if (nil? $info) nil (get $info "host_url"))
+        "http://127.0.0.1:3300")))
 
 (defn cmd-auth-login [$args]
   (let [[$host    (or (get $args "--host")    (get $args "-h") "gogs.dclub.kr")]

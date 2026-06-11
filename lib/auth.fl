@@ -100,7 +100,8 @@
       (do
         (println (str "기본 호스트: " $default))
         (for [$host (keys $hosts)]
-          (print-host-line $host (get $hosts $host) $default))))))
+          (print-host-line $host (get $hosts $host) $default))
+        nil))))
 
 (defn cmd-auth-switch [$args]
   (let [[$host (first $args)]

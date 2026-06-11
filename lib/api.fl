@@ -42,6 +42,10 @@
             [$code (str-to-num $out)]]
         $code))))
 
+(defn api-patch [$path $body]
+  (let [[$r (api-raw "PATCH" $path $body)]]
+    (list (first $r) (try (json-parse (second $r)) (catch $e nil)))))
+
 (defn api-raw [$method $path $body]
   (let [[$token (auth-token)]
         [$host  (auth-host)]]

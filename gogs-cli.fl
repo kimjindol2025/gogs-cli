@@ -4,6 +4,7 @@
 (load "./lib/api.fl")
 (load "./lib/push.fl")
 (load "./lib/repo.fl")
+(load "./lib/issue.fl")
 
 (defn pf-loop [$i $f $r $argv]
   (let [[$n (count $argv)]]

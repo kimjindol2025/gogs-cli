@@ -1,0 +1,74 @@
+;; issue.fl — 이슈 관리
+
+(defn get-current-repo [$flags]
+  (or (get $flags "--repo") (get $flags "-R")
+      (str-trim (shell-exec "basename $(pwd)"))))
+
+(defn cmd-issue-list [$flags]
+  (let [[$repo   (get-current-repo $flags)]
+        [$state  (or (get $flags "--state") "open")]
+        [$limit  (or (get $flags "--limit") "20")]
+        [$label  (get $flags "--label")]
+        [$json   (get $flags "--json")]
+        [$user   (or (get $flags "--user") "kim")]
+        [$qs     (str "?type=issues&state=" $state "&limit=" $limit
+                      (if (nil? $label) "" (str "&labels=" $label)))]
+        [$result (api-get (str "/repos/" $user "/" $repo "/issues" $qs))]]
+    (if (nil? $result)
+      (println "✗ 조회 실패")
+      (if (not (nil? $json))
+        (println (json-stringify $result))
+        (if (= (count $result) 0)
+          (println (str "이슈 없음 (" $state ")"))
+          (do
+            (println (str "#\tSTATE\tTITLE"))
+            (println "--\t-----\t-----")
+            (for [$i $result]
+              (println (str "#" (get $i "number") "\t"
+                            (get $i "state") "\t"
+                            (get $i "title"))))))))))
+
+(defn cmd-issue-create [$flags]
+  (let [[$repo  (get-current-repo $flags)]
+        [$title (or (get $flags "--title") (get $flags "-t") nil)]
+        [$body  (or (get $flags "--body") (get $flags "-b") "")]
+        [$user  (or (get $flags "--user") "kim")]]
+    (if (nil? $title)
+      (println "✗ 제목 필요: gogs issue create --title '제목'")
+      (let [[$r     (api-post (str "/repos/" $user "/" $repo "/issues")
+                              {"title" $title "body" $body})]
+            [$code  (first $r)]
+            [$bdata (second $r)]]
+        (if (or (= $code 201) (= $code 200))
+          (do
+            (println (str "✓ 이슈 생성: #" (get $bdata "number") " " (get $bdata "title")))
+            (println (str "  URL: " (get $bdata "html_url"))))
+          (println (str "✗ 생성 실패 (HTTP " $code ")")))))))
+
+(defn cmd-issue-close [$flags]
+  (let [[$args (get $flags "__args__")]
+        [$num  (if (> (count $args) 0) (nth $args 0) nil)]
+        [$repo (get-current-repo $flags)]
+        [$user (or (get $flags "--user") "kim")]]
+    (if (nil? $num)
+      (println "✗ 이슈 번호 필요: gogs issue close <number>")
+      (let [[$r    (api-patch (str "/repos/" $user "/" $repo "/issues/" $num)
+                              {"state" "closed"})]
+            [$code (first $r)]]
+        (if (or (= $code 200) (= $code 201))
+          (println (str "✓ 이슈 종료: #" $num))
+          (println (str "✗ 실패 (HTTP " $code ")")))))))
+
+(defn cmd-issue-reopen [$flags]
+  (let [[$args (get $flags "__args__")]
+        [$num  (if (> (count $args) 0) (nth $args 0) nil)]
+        [$repo (get-current-repo $flags)]
+        [$user (or (get $flags "--user") "kim")]]
+    (if (nil? $num)
+      (println "✗ 이슈 번호 필요: gogs issue reopen <number>")
+      (let [[$r    (api-patch (str "/repos/" $user "/" $repo "/issues/" $num)
+                              {"state" "open"})]
+            [$code (first $r)]]
+        (if (or (= $code 200) (= $code 201))
+          (println (str "✓ 이슈 재오픈: #" $num))
+          (println (str "✗ 실패 (HTTP " $code ")")))))))

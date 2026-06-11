@@ -60,8 +60,9 @@ gogs push README.md --repo myapp --msg "docs: README 추가"
 | `issue`   | list / create / close / reopen              | ✅ |
 | `push`    | `<파일\|디렉토리> --repo <name> --msg "..."`  | ✅ |
 | `api`     | 원시 API 호출 (`api <METHOD> <path>`)        | ✅ |
-| `release` | list / create / delete                      | 🚧 미구현 (`lib/release.fl` 예정) |
-| `label`   | list / create / delete                      | 🚧 미구현 (`lib/label.fl` 예정) |
+| `label`   | list / create / delete                      | ✅ `lib/label.fl` — color는 hex(`#` 자동 부착) |
+| `release` | list                                        | ✅ list 동작 |
+| `release` | create / delete                             | ⚠️ **Gogs 0.13.3 서버 한계** — release 쓰기 API 미지원(실측 404). 0.14+ 필요 |
 
 공통 옵션: `--json` (JSON 출력) · `--limit N` (기본 30) · `--repo REPO` (대상 저장소)
 

@@ -1,0 +1,55 @@
+;; label.fl — 라벨 관리
+
+(defn lbl-repo [$flags]
+  (or (get $flags "--repo") (get $flags "-R")
+      (str-trim (shell-exec "basename $(pwd)"))))
+
+(defn cmd-label-list [$flags]
+  (let [[$repo   (lbl-repo $flags)]
+        [$user   (or (get $flags "--user") "kim")]
+        [$json   (get $flags "--json")]
+        [$result (api-get (str "/repos/" $user "/" $repo "/labels"))]]
+    (if (nil? $result)
+      (println "✗ 조회 실패")
+      (if (not (nil? $json))
+        (println (json-stringify $result))
+        (if (= (count $result) 0)
+          (println "라벨 없음")
+          (do
+            (println "ID\tNAME\tCOLOR")
+            (println "--\t----\t-----")
+            (for [$l $result]
+              (println (str (get $l "id") "\t"
+                            (get $l "name") "\t#"
+                            (get $l "color"))))
+            nil))))))
+
+(defn cmd-label-create [$flags]
+  (let [[$repo  (lbl-repo $flags)]
+        [$user  (or (get $flags "--user") "kim")]
+        [$name  (or (get $flags "--name") (get $flags "-n") nil)]
+        [$color (or (get $flags "--color") (get $flags "-c") "")]]
+    (if (nil? $name)
+      (println "✗ 이름 필요: gogs label create --name bug --color e11d21")
+      (let [[$col   (cond (= $color "")                    "#ededed"
+                          (str_starts_with $color "#")     $color
+                          true                             (str "#" $color))]
+            [$r     (api-post (str "/repos/" $user "/" $repo "/labels")
+                              {"name" $name "color" $col})]
+            [$code  (first $r)]
+            [$bdata (second $r)]]
+        (if (or (= $code 201) (= $code 200))
+          (println (str "✓ 라벨 생성: " (get $bdata "name") " (#" (get $bdata "color") ", id=" (get $bdata "id") ")"))
+          (println (str "✗ 생성 실패 (HTTP " $code ")")))))))
+
+(defn cmd-label-delete [$flags]
+  (let [[$args (get $flags "__args__")]
+        [$id   (if (> (count $args) 0) (nth $args 0) nil)]
+        [$repo (lbl-repo $flags)]
+        [$user (or (get $flags "--user") "kim")]]
+    (if (nil? $id)
+      (println "✗ 라벨 ID 필요: gogs label delete <id>")
+      (let [[$code (api-delete (str "/repos/" $user "/" $repo "/labels/" $id))]]
+        (if (or (= $code 204) (= $code 200))
+          (println (str "✓ 라벨 삭제: " $id))
+          (println (str "✗ 실패 (HTTP " $code ")")))))))

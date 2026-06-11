@@ -1,0 +1,65 @@
+;; release.fl — 릴리스 관리
+
+(defn rel-repo [$flags]
+  (or (get $flags "--repo") (get $flags "-R")
+      (str-trim (shell-exec "basename $(pwd)"))))
+
+(defn cmd-release-list [$flags]
+  (let [[$repo   (rel-repo $flags)]
+        [$user   (or (get $flags "--user") "kim")]
+        [$json   (get $flags "--json")]
+        [$result (api-get (str "/repos/" $user "/" $repo "/releases"))]]
+    (if (nil? $result)
+      (println "✗ 조회 실패")
+      (if (not (nil? $json))
+        (println (json-stringify $result))
+        (if (= (count $result) 0)
+          (println "릴리스 없음")
+          (do
+            (println "TAG\tNAME\tID\tDRAFT\tPRE")
+            (println "---\t----\t--\t-----\t---")
+            (for [$r $result]
+              (println (str (get $r "tag_name") "\t"
+                            (get $r "name") "\t"
+                            (get $r "id") "\t"
+                            (get $r "draft") "\t"
+                            (get $r "prerelease"))))
+            nil))))))
+
+(defn cmd-release-create [$flags]
+  (let [[$repo   (rel-repo $flags)]
+        [$user   (or (get $flags "--user") "kim")]
+        [$tag    (or (get $flags "--tag") (get $flags "-t") nil)]
+        [$name   (or (get $flags "--name") (get $flags "-n") $tag)]
+        [$body   (or (get $flags "--body") (get $flags "-b") "")]
+        [$target (or (get $flags "--target") "master")]]
+    (if (nil? $tag)
+      (println "✗ 태그 필요: gogs release create --tag v1.0.0 [--name '제목'] [--body '설명']")
+      (let [[$r     (api-post (str "/repos/" $user "/" $repo "/releases")
+                              {"tag_name"         $tag
+                               "target_commitish" $target
+                               "name"             $name
+                               "body"             $body
+                               "draft"            false
+                               "prerelease"       false})]
+            [$code  (first $r)]
+            [$bdata (second $r)]]
+        (if (or (= $code 201) (= $code 200))
+          (do
+            (println (str "✓ 릴리스 생성: " (get $bdata "tag_name") " — " (get $bdata "name")))
+            (println (str "  URL: " (get $bdata "html_url"))))
+          (if (= $code 404)
+            (println "✗ 이 Gogs 서버는 release 쓰기 API 미지원 (0.13.3 실측 404). 0.14+ 업그레이드 필요.")
+            (println (str "✗ 생성 실패 (HTTP " $code ")"))))))))
+
+(defn cmd-release-delete [$flags]
+  (let [[$args (get $flags "__args__")]
+        [$id   (if (> (count $args) 0) (nth $args 0) nil)]
+        [$repo (rel-repo $flags)]
+        [$user (or (get $flags "--user") "kim")]]
+    (if (nil? $id)
+      (println "✗ 릴리스 ID 필요: gogs release delete <id>")
+      (let [[$code (api-delete (str "/repos/" $user "/" $repo "/releases/" $id))]]
+        (if (or (= $code 204) (= $code 200))
+          (println (str "✓ 릴리스 삭제: " $id))
+          (println (str "✗ 실패 (HTTP " $code ")")))))))

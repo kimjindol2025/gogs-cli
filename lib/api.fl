@@ -66,3 +66,22 @@
             [$body-s (str-join (butlast $lines) "\n")]
             [_       (if (nil? $body) nil (shell-exec (str "rm -f " $tmp)))]]
         (list $status $body-s)))))
+
+;; gogs api <path> [--method GET|POST|...] [--body '{}']
+(defn cmd-api-raw [$path $flags]
+  (let [[$method  (str-upper (or (get $flags "--method") (get $flags "-X") "GET"))]
+        [$body-s  (or (get $flags "--body") (get $flags "-d") nil)]
+        [$body    (if (nil? $body-s) nil (try (json-parse $body-s) (catch $e nil)))]
+        [$pretty  (not (nil? (get $flags "--raw")))]
+        [$r       (api-raw $method $path $body)]
+        [$status  (first $r)]
+        [$out     (second $r)]]
+    (if (nil? $r)
+      (println "✗ 로그인 필요: gogs auth login")
+      (do
+        (if $pretty
+          (println $out)
+          (try
+            (println (json-stringify (json-parse $out)))
+            (catch $e (println $out))))
+        nil))))

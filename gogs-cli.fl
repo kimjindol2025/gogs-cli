@@ -65,13 +65,16 @@
 
       (= $cmd "repo")
         (cond
-          (= $sub "list")   (cmd-repo-list $flags)
-          (= $sub "view")   (cmd-repo-view $flags)
-          (= $sub "create") (cmd-repo-create $flags)
-          (= $sub "fork")   (cmd-repo-fork $flags)
-          (= $sub "search") (cmd-repo-search $flags)
-          (= $sub "clone")  (cmd-repo-clone $flags)
-          true (println "repo 서브커맨드: list / view / create / fork / search / clone"))
+          (= $sub "list")    (cmd-repo-list $flags)
+          (= $sub "view")    (cmd-repo-view $flags)
+          (= $sub "create")  (cmd-repo-create $flags)
+          (= $sub "delete")  (cmd-repo-delete $flags)
+          (= $sub "exists")  (cmd-repo-exists $flags)
+          (= $sub "commits") (cmd-repo-commits $flags)
+          (= $sub "fork")    (cmd-repo-fork $flags)
+          (= $sub "search")  (cmd-repo-search $flags)
+          (= $sub "clone")   (cmd-repo-clone $flags)
+          true (println "repo 서브커맨드: list / view / create / delete / exists / commits / fork / search / clone"))
 
       (= $cmd "issue")
         (cond

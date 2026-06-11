@@ -29,18 +29,22 @@
   (let [[$args (get $flags "__args__")]
         [$repo (if (> (count $args) 0) (nth $args 0) (str-trim (shell-exec "basename $(pwd)")))]
         [$user (or (get $flags "--user") "kim")]
+        [$json (get $flags "--json")]
         [$r    (api-get (str "/repos/" $user "/" $repo))]]
     (if (nil? $r)
       (println (str "✗ 저장소 없음: " $repo))
-      (do
-        (println (str "이름:      " (get $r "name")))
-        (println (str "설명:      " (or (get $r "description") "")))
-        (println (str "공개:      " (if (get $r "private") "private" "public")))
-        (println (str "기본브랜치: " (or (get $r "default_branch") "master")))
-        (println (str "스타:      " (or (get $r "stars_count") 0)))
-        (println (str "포크:      " (or (get $r "forks_count") 0)))
-        (println (str "URL:       " (get $r "html_url")))
-        (println (str "업데이트:  " (str-slice (or (get $r "updated") "") 0 10)))))))
+      (if (not (nil? $json))
+        (println (json-stringify $r))
+        (do
+          (println (str "이름:      " (get $r "name")))
+          (println (str "설명:      " (or (get $r "description") "")))
+          (println (str "공개:      " (if (get $r "private") "private" "public")))
+          (println (str "기본브랜치: " (or (get $r "default_branch") "master")))
+          (println (str "스타:      " (or (get $r "stars_count") 0)))
+          (println (str "포크:      " (or (get $r "forks_count") 0)))
+          (println (str "URL:       " (get $r "html_url")))
+          (println (str "업데이트:  " (str-slice (or (get $r "updated_at") "") 0 10)))
+          nil)))))
 
 (defn cmd-repo-create [$flags]
   (let [[$args    (get $flags "__args__")]
@@ -96,7 +100,55 @@
             (for [$r $repos]
               (println (str (get $r "name") "\t"
                             (get (get $r "owner") "login") "\t"
-                            (or (get $r "description") ""))))))))))
+                            (or (get $r "description") ""))))
+            nil))))))
+
+(defn cmd-repo-delete [$flags]
+  (let [[$args  (get $flags "__args__")]
+        [$repo  (if (> (count $args) 0) (nth $args 0) nil)]
+        [$user  (or (get $flags "--user") "kim")]
+        [$force (not (nil? (get $flags "--force")))]
+        [$yes   (not (nil? (get $flags "--yes")))]]
+    (if (nil? $repo)
+      (println "✗ 저장소 이름 필요: gogs repo delete <name>")
+      (if (not (or $force $yes))
+        (println (str "✗ 확인 필요: --yes 또는 --force 추가"))
+        (let [[$code (api-delete (str "/repos/" $user "/" $repo))]]
+          (if (= $code 204)
+            (println (str "✓ 삭제 완료: " $repo))
+            (println (str "✗ 삭제 실패 (HTTP " $code ")"))))))))
+
+(defn cmd-repo-exists [$flags]
+  (let [[$args (get $flags "__args__")]
+        [$repo (if (> (count $args) 0) (nth $args 0) nil)]
+        [$user (or (get $flags "--user") "kim")]
+        [$r    (if (nil? $repo) nil (api-get (str "/repos/" $user "/" $repo)))]]
+    (if (nil? $repo)
+      (println "✗ 저장소 이름 필요: gogs repo exists <name>")
+      (if (nil? $r)
+        (do (println "false") nil)
+        (do (println "true") nil)))))
+
+(defn cmd-repo-commits [$flags]
+  (let [[$args   (get $flags "__args__")]
+        [$repo   (if (> (count $args) 0) (nth $args 0) (str-trim (shell-exec "basename $(pwd)")))]
+        [$user   (or (get $flags "--user") "kim")]
+        [$limit  (or (get $flags "--limit") "10")]
+        [$branch (or (get $flags "--branch") "master")]
+        [$json   (get $flags "--json")]
+        [$result (api-get (str "/repos/" $user "/" $repo "/commits?limit=" $limit "&sha=" $branch))]]
+    (if (nil? $result)
+      (println (str "✗ 조회 실패: " $repo))
+      (if (not (nil? $json))
+        (println (json-stringify $result))
+        (do
+          (for [$c $result]
+            (let [[$sha  (str-slice (or (get $c "id") "") 0 8)]
+                  [$msg  (or (get (get $c "commit") "message") "")]
+                  [$auth (or (get (get (get $c "commit") "author") "name") "")]
+                  [$date (str-slice (or (get (get (get $c "commit") "author") "date") "") 0 10)]]
+              (println (str $sha "  " $date "  " $auth "  " $msg))))
+          nil)))))
 
 (defn cmd-repo-clone [$flags]
   (let [[$args (get $flags "__args__")]
